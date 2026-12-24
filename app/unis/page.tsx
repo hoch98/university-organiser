@@ -34,6 +34,8 @@ import ViewDetailsModal from "./components/ViewDetailsModal";
 import EditSupplementalsModal from "./components/EditSupplementalsModal";
 import AddUniversityModal from "./components/AddUniversityModal";
 
+const HIDE_APPLIED_STORAGE_KEY = "hide_applied_universities";
+
 const allUniversitiesPdfStyles = StyleSheet.create({
   page: {
     padding: 64,
@@ -136,6 +138,7 @@ function formatDeadline(deadline?: number): string {
 export default function Page() {
   const [universities, setUniversities] = useState<Array<University>>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [hideApplied, setHideApplied] = useState<boolean>(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isExportingAll, setIsExportingAll] = useState(false);
 
@@ -171,6 +174,11 @@ export default function Page() {
           setUniversities(normalized);
         }
       }
+
+      const savedHideApplied = localStorage.getItem(HIDE_APPLIED_STORAGE_KEY);
+      if (savedHideApplied !== null) {
+        setHideApplied(JSON.parse(savedHideApplied) === true);
+      }
     } catch (err) {
       console.error("Failed to read universities from localStorage:", err);
     } finally {
@@ -182,10 +190,14 @@ export default function Page() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem("university_list", JSON.stringify(universities));
+      localStorage.setItem(
+        HIDE_APPLIED_STORAGE_KEY,
+        JSON.stringify(hideApplied)
+      );
     } catch (err) {
       console.error("Failed to save universities to localStorage:", err);
     }
-  }, [universities, hasLoaded]);
+  }, [universities, hideApplied, hasLoaded]);
 
   function addUniversity(
     name: string,
@@ -288,12 +300,35 @@ export default function Page() {
     }
   }
 
+  const filteredUniversities = universities
+    .filter((university) => {
+      if (hideApplied && university.status === "Applied") return false;
+      return (university.name + university.country)
+        .toLowerCase()
+        .includes(searchQuery.toLowerCase());
+    })
+    .sort((a: University, b: University) => a.deadline - b.deadline);
+
   return (
     <div className="flex min-h-svh p-6 w-full">
       <div className="flex w-full gap-2 min-w-0 flex-col leading-loose">
         <div className="flex flex-row items-center justify-between">
-          <h1>Universities ({universities.length})</h1>
+          <h1>
+            Universities ({filteredUniversities.length}
+            {hideApplied && filteredUniversities.length !== universities.length
+              ? ` / ${universities.length}`
+              : ""}
+            )
+          </h1>
           <div className="flex flex-row items-center gap-2">
+            <Button
+              type="button"
+              variant={hideApplied ? "secondary" : "outline"}
+              aria-pressed={hideApplied}
+              onClick={() => setHideApplied((prev) => !prev)}
+            >
+              {hideApplied ? "Showing Without Applied" : "Hide Applied"}
+            </Button>
             <AddUniversityModal addUniversity={addUniversity} />
             <Button
               variant="outline"
@@ -311,164 +346,158 @@ export default function Page() {
           onChange={(e) => setSearchQuery(e.target.value)}
         />
         <div className="flex flex-col gap-4 mt-3">
-          {universities
-            .filter((university) =>
-              (university.name + university.country)
-                .toLowerCase()
-                .includes(searchQuery.toLowerCase())
-            ).sort((a:University, b: University) => a.deadline - b.deadline)
-            .map((university: University) => {
-              const isEditingDeadline = editingDeadlineFor === university.name;
+          {filteredUniversities.map((university: University) => {
+            const isEditingDeadline = editingDeadlineFor === university.name;
 
-              return (
-                <Card className="w-full" key={university.name}>
-                  <CardHeader>
-                    <CardTitle>{university.name}</CardTitle>
-                    <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span>{university.country}</span>
-                      <span>•</span>
-                      {isEditingDeadline ? (
-                        <span className="inline-flex flex-wrap items-center gap-1.5">
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            value={deadlineDraft}
-                            onChange={(e) => {
-                              setDeadlineDraft(e.target.value);
-                              if (deadlineError) setDeadlineError(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                saveDeadline(university.name);
-                              } else if (e.key === "Escape") {
-                                setEditingDeadlineFor(null);
-                                setDeadlineError(null);
-                              }
-                            }}
-                            className="h-7 w-28 px-2 text-xs"
-                            placeholder="YYYYMMDD"
-                            autoFocus
-                          />
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => saveDeadline(university.name)}
-                          >
-                            Save
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => {
+            return (
+              <Card className="w-full" key={university.name}>
+                <CardHeader>
+                  <CardTitle>{university.name}</CardTitle>
+                  <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>{university.country}</span>
+                    <span>•</span>
+                    {isEditingDeadline ? (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          value={deadlineDraft}
+                          onChange={(e) => {
+                            setDeadlineDraft(e.target.value);
+                            if (deadlineError) setDeadlineError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveDeadline(university.name);
+                            } else if (e.key === "Escape") {
                               setEditingDeadlineFor(null);
                               setDeadlineError(null);
-                            }}
-                          >
-                            Cancel
-                          </Button>
-                          {deadlineError && (
-                            <span className="text-destructive text-xs">
-                              {deadlineError}
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => startEditingDeadline(university)}
-                          title="Click to edit deadline"
-                          className="text-foreground/80 hover:text-foreground cursor-pointer underline-offset-4 hover:underline"
-                        >
-                          Deadline: {formatDeadline(university.deadline)}
-                        </button>
-                      )}
-                    </CardDescription>
-                    <CardAction>
-                      <Badge
-                        className={
-                          university.status == "Considering"
-                            ? "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
-                            : university.status == "Applying"
-                              ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                              : university.status == "Applied"
-                                ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300"
-                                : ""
-                        }
-                      >
-                        {university.status}
-                      </Badge>
-                    </CardAction>
-                  </CardHeader>
-                  <CardFooter className="flex flex-row flex-wrap gap-2">
-                    {"supplementals" in university ? (
-                      <EditSupplementalsModal
-                        university={university}
-                        universities={universities}
-                        setUniversities={setUniversities}
-                      />
-                    ) : (
-                      ""
-                    )}
-
-                    {(["Considering", "Applying", "Applied"] as const)
-                      .filter((status) => status !== university.status)
-                      .map((status) => (
+                            }
+                          }}
+                          className="h-7 w-28 px-2 text-xs"
+                          placeholder="YYYYMMDD"
+                          autoFocus
+                        />
                         <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => saveDeadline(university.name)}
+                        >
+                          Save
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            setEditingDeadlineFor(null);
+                            setDeadlineError(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        {deadlineError && (
+                          <span className="text-destructive text-xs">
+                            {deadlineError}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startEditingDeadline(university)}
+                        title="Click to edit deadline"
+                        className="text-foreground/80 hover:text-foreground cursor-pointer underline-offset-4 hover:underline"
+                      >
+                        Deadline: {formatDeadline(university.deadline)}
+                      </button>
+                    )}
+                  </CardDescription>
+                  <CardAction>
+                    <Badge
+                      className={
+                        university.status == "Considering"
+                          ? "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+                          : university.status == "Applying"
+                            ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                            : university.status == "Applied"
+                              ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300"
+                              : ""
+                      }
+                    >
+                      {university.status}
+                    </Badge>
+                  </CardAction>
+                </CardHeader>
+                <CardFooter className="flex flex-row flex-wrap gap-2">
+                  {"supplementals" in university ? (
+                    <EditSupplementalsModal
+                      university={university}
+                      universities={universities}
+                      setUniversities={setUniversities}
+                    />
+                  ) : (
+                    ""
+                  )}
+
+                  {(["Considering", "Applying", "Applied"] as const)
+                    .filter((status) => status !== university.status)
+                    .map((status) => (
+                      <Button
+                        onClick={() => {
+                          setUniversities((prev) =>
+                            prev.map((uni) =>
+                              uni.name === university.name
+                                ? { ...uni, status }
+                                : uni
+                            )
+                          );
+                        }}
+                        key={status}
+                        className={statusButtonClasses[status]}
+                      >
+                        Set as {status}
+                      </Button>
+                    ))}
+
+                  <div className="ml-auto flex flex-row gap-4">
+                    <Dialog>
+                      <DialogTrigger>
+                        <Button variant="destructive">
+                          Remove University
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Remove {university.name}?</DialogTitle>
+                          <DialogDescription>
+                            Are you sure you want to remove {university.name}{" "}
+                            from your university list?
+                          </DialogDescription>
+                        </DialogHeader>
+                        <Button
+                          variant="destructive"
                           onClick={() => {
                             setUniversities((prev) =>
-                              prev.map((uni) =>
-                                uni.name === university.name
-                                  ? { ...uni, status }
-                                  : uni
+                              prev.filter(
+                                (uni) => uni.name !== university.name
                               )
                             );
                           }}
-                          key={status}
-                          className={statusButtonClasses[status]}
                         >
-                          Set as {status}
+                          Confirm Remove
                         </Button>
-                      ))}
-
-                    <div className="ml-auto flex flex-row gap-4">
-                      <Dialog>
-                        <DialogTrigger>
-                          <Button variant="destructive">
-                            Remove University
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent>
-                          <DialogHeader>
-                            <DialogTitle>Remove {university.name}?</DialogTitle>
-                            <DialogDescription>
-                              Are you sure you want to remove {university.name}{" "}
-                              from your university list?
-                            </DialogDescription>
-                          </DialogHeader>
-                          <Button
-                            variant="destructive"
-                            onClick={() => {
-                              setUniversities((prev) =>
-                                prev.filter(
-                                  (uni) => uni.name !== university.name
-                                )
-                              );
-                            }}
-                          >
-                            Confirm Remove
-                          </Button>
-                        </DialogContent>
-                      </Dialog>
-                      <ViewDetailsModal university={university} />
-                    </div>
-                  </CardFooter>
-                </Card>
-              );
-            })}
+                      </DialogContent>
+                    </Dialog>
+                    <ViewDetailsModal university={university} />
+                  </div>
+                </CardFooter>
+              </Card>
+            );
+          })}
         </div>
       </div>
     </div>
